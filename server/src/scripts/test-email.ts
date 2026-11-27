@@ -7,7 +7,7 @@ async function main() {
   console.log(`Sending test OTP email to: ${targetEmail}...`);
   
   await sendOtpEmail(targetEmail, "123456");
-  console.log("✅ Email sent successfully via Gmail REST API!");
+  console.log("✅ Email sent successfully!");
 }
 
 main().catch((err) => {
