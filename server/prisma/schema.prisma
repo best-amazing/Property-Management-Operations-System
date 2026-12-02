@@ -79,11 +79,16 @@ model Ticket {
   stage_index      Int       @default(0)
   checklist        Json // current checklist state
   history          Json // stage transition history
-  created_at       DateTime  @default(now())
-  stage_entered_at DateTime  @default(now())
-  completed_at     DateTime?
-  due_date         DateTime?
-  team_id          String?
+  created_at                DateTime  @default(now())
+  last_updated_at           DateTime  @default(now())
+  stage_entered_at          DateTime  @default(now())
+  completed_at              DateTime?
+  due_date                  DateTime?
+  next_follow_up_at         DateTime?
+  manager_approval_required Boolean   @default(false)
+  manager_review_status     String?
+  reopened_count            Int       @default(0)
+  team_id                   String?
   team             Team?     @relation(fields: [team_id], references: [id])
   priority         String?
   fields           Json? // custom field values (from pipeline.ticket_fields)
@@ -91,7 +96,25 @@ model Ticket {
   pipeline_id String
   pipeline    Pipeline @relation(fields: [pipeline_id], references: [id])
 
-  notes Note[]
+  notes       Note[]
+  attachments TicketAttachment[]
+}
+
+model TicketAttachment {
+  id                String   @id @default(cuid())
+  ticket_id         String
+  ticket            Ticket   @relation(fields: [ticket_id], references: [id], onDelete: Cascade)
+  stage_index       Int?
+  file_name         String
+  mime_type         String
+  size              Int
+  storage_key       String
+  data              Bytes?
+  extracted_note_id String?
+  uploaded_by       String
+  created_at        DateTime @default(now())
+
+  @@index([ticket_id])
 }
 
 model Note {
@@ -249,4 +272,27 @@ model AnnouncementReceipt {
   ack_at       DateTime?
 
   @@unique([announcement_id, user_id])
+}
+
+model PropertyFinancialRecord {
+  id                       String   @id @default(cuid())
+  month                    String   // YYYY-MM
+  property_name            String
+  rental_income            Float    @default(0)
+  utility_expenses         Float    @default(0)
+  tax_expenses             Float    @default(0)
+  insurance_expenses       Float    @default(0)
+  loan_debt_payments       Float    @default(0)
+  repairs_maintenance      Float    @default(0)
+  other_operating_expenses Float    @default(0)
+  vacancy_lost_income      Float    @default(0)
+  outstanding_obligations  Float    @default(0)
+  cash_position            Float    @default(0)
+  notes                    String?
+  updated_by               String?
+  created_at               DateTime @default(now())
+  updated_at               DateTime @updatedAt
+
+  @@unique([month, property_name])
+  @@index([month])
 }

@@ -2,6 +2,124 @@ import { notifyTicketAssigned, notifyTicketStatusUpdated, resolveAssigneeEmail }
 
 import prisma from "../utils/prisma";
 
+function isCompletedStage(stages: any[] | undefined, stageIndex: number): boolean {
+  if (!stages || stages.length === 0) return false;
+  const name = String(stages[stageIndex] ?? "").trim().toLowerCase();
+  if (name === "completed" || name === "resolved / completed") return true;
+  // Legacy pipelines without an "On Hold" final stage treat the last stage as completed.
+  const hasOnHoldLast = String(stages[stages.length - 1] ?? "").trim().toLowerCase() === "on hold";
+  return !hasOnHoldLast && stageIndex === stages.length - 1;
+}
+
+function isManagerReviewStage(stages: any[] | undefined, stageIndex: number): boolean {
+  if (!stages || stages.length === 0) return false;
+  return String(stages[stageIndex] ?? "").trim().toLowerCase() === "manager review";
+}
+
+const WAITING_STAGE_NAMES = new Set([
+  "awaiting provider",
+  "awaiting institution",
+  "awaiting input",
+  "awaiting municipality / agency",
+  "awaiting payment / third party",
+]);
+
+function validateGeneralOpsRules(params: {
+  stages: any[] | undefined;
+  stageIndex: number;
+  assignedTo: string | null | undefined;
+  dueDate: Date | string | null | undefined;
+  prevDueDate?: Date | null;
+  fields: Record<string, any> | undefined;
+  nextFollowUpAt?: Date | null;
+  managerApprovalRequired: boolean;
+  managerReviewStatus: string | null | undefined;
+}) {
+  const {
+    stages,
+    stageIndex,
+    assignedTo,
+    dueDate,
+    prevDueDate,
+    fields,
+    nextFollowUpAt,
+    managerApprovalRequired,
+    managerReviewStatus,
+  } = params;
+
+  if (!String(assignedTo ?? "").trim()) {
+    throw new Error("Assigned To is required for General Operations tasks");
+  }
+  if (!dueDate) {
+    throw new Error("Delivery Deadline is required for General Operations tasks");
+  }
+
+  const stageName = String(stages?.[stageIndex] ?? "").trim().toLowerCase();
+
+  if (WAITING_STAGE_NAMES.has(stageName)) {
+    if (!nextFollowUpAt && !String(fields?.next_follow_up_date ?? "").trim()) {
+      throw new Error("Next Follow-Up Date is required for waiting stages");
+    }
+    if (!String(fields?.waiting_on ?? "").trim()) {
+      throw new Error("Waiting On is required for waiting stages");
+    }
+  }
+
+  const isDeadlineExtended =
+    prevDueDate && dueDate && new Date(dueDate).getTime() > new Date(prevDueDate).getTime();
+  if (stageName === "on hold" && !String(fields?.reason_for_delay ?? "").trim()) {
+    throw new Error("Reason for Delay / Hold is required when placing a task On Hold");
+  }
+  if (isDeadlineExtended && !String(fields?.reason_for_delay ?? "").trim()) {
+    throw new Error("Reason for Delay / Hold is required when extending a delivery deadline");
+  }
+
+  if (isCompletedStage(stages, stageIndex)) {
+    if (
+      managerReviewStatus === "Revisions Required" ||
+      managerReviewStatus === "Rejected / Reconsider"
+    ) {
+      throw new Error(`Task cannot be completed while Manager Review Status is "${managerReviewStatus}"`);
+    }
+    if (managerApprovalRequired && managerReviewStatus !== "Approved") {
+      throw new Error("Manager approval is required before completing this task");
+    }
+    if (!String(fields?.completion_summary ?? "").trim()) {
+      throw new Error("Completion Summary is required before completing this task");
+    }
+  }
+}
+
+function parseDateValue(val: unknown): Date | null {
+  if (!val || typeof val !== "string") return null;
+  const iso = val.includes("T") ? val : `${val}T00:00:00.000Z`;
+  const d = new Date(iso);
+  return Number.isNaN(d.getTime()) ? null : d;
+}
+
+function extractTrackingPatch(fields: Record<string, any> | undefined, direct: any) {
+  const patch: Record<string, any> = {};
+  if (direct?.next_follow_up_at !== undefined) {
+    patch.next_follow_up_at = direct.next_follow_up_at ? new Date(direct.next_follow_up_at) : null;
+  } else if (fields && "next_follow_up_date" in fields) {
+    patch.next_follow_up_at = parseDateValue(fields.next_follow_up_date);
+  }
+
+  if (direct?.manager_approval_required !== undefined) {
+    patch.manager_approval_required = Boolean(direct.manager_approval_required);
+  } else if (fields && "manager_approval_required" in fields) {
+    const v = fields.manager_approval_required;
+    patch.manager_approval_required = v === true || v === "Yes" || v === "yes";
+  }
+
+  if (direct?.manager_review_status !== undefined) {
+    patch.manager_review_status = direct.manager_review_status || null;
+  } else if (fields && "manager_review_status" in fields) {
+    patch.manager_review_status = fields.manager_review_status || null;
+  }
+  return patch;
+}
+
 export const ticketService = {
   findAllByPipeline: async (pipelineId: string, user?: any, explicitAssignedTo?: string) => {
     const where: any = { pipeline_id: pipelineId };
@@ -43,7 +161,10 @@ export const ticketService = {
   findById: (id: string) => prisma.ticket.findUnique({ where: { id } }),
   create: async (data: any) => {
     const pipeline = data.pipeline_id
-      ? await prisma.pipeline.findUnique({ where: { id: data.pipeline_id }, select: { stages: true, default_checklist: true } })
+      ? await prisma.pipeline.findUnique({
+          where: { id: data.pipeline_id },
+          select: { stages: true, default_checklist: true, department: { select: { name: true } } },
+        })
       : null;
     const stages = pipeline?.stages as any[] | undefined;
     const stageIndex = data.stage_index ?? 0;
@@ -68,12 +189,28 @@ export const ticketService = {
       "title", "property", "unit", "tag", "priority", "due_date",
       "assigned_to", "stage_index", "pipeline_id", "team_id",
       "checklist", "history", "created_by", "fields",
+      "next_follow_up_at", "manager_approval_required", "manager_review_status",
     ];
     const fields: any = { ...(data.fields || {}) };
     for (const key of Object.keys(data)) {
       if (!KNOWN_COLUMNS.includes(key) && data[key] !== undefined) {
         fields[key] = data[key];
       }
+    }
+
+    const trackingPatch = extractTrackingPatch(fields, data);
+
+    if (pipeline?.department?.name === "General Operations") {
+      validateGeneralOpsRules({
+        stages,
+        stageIndex,
+        assignedTo: data.assigned_to,
+        dueDate: data.due_date,
+        fields,
+        nextFollowUpAt: trackingPatch.next_follow_up_at,
+        managerApprovalRequired: Boolean(trackingPatch.manager_approval_required),
+        managerReviewStatus: trackingPatch.manager_review_status,
+      });
     }
 
     const ticket = await prisma.ticket.create({
@@ -91,7 +228,9 @@ export const ticketService = {
         checklist,
         history,
         stage_entered_at: new Date(),
-        completed_at: (stages && stageIndex === stages.length - 1) ? new Date() : null,
+        last_updated_at: new Date(),
+        completed_at: isCompletedStage(stages, stageIndex) ? new Date() : null,
+        ...trackingPatch,
         fields,
       },
     });
@@ -123,19 +262,46 @@ export const ticketService = {
         unit: true,
         due_date: true,
         fields: true,
+        manager_approval_required: true,
+        manager_review_status: true,
+        reopened_count: true,
       },
     });
     if (!existing) {
       throw new Error("Ticket not found");
     }
 
+    const mergedFields = data.fields !== undefined
+      ? { ...(existing.fields as any), ...data.fields }
+      : (existing.fields as Record<string, any> | undefined);
+
+    if (data.fields !== undefined) {
+      data.fields = mergedFields;
+    }
+
+    const trackingPatch = extractTrackingPatch(
+      data.fields !== undefined ? mergedFields : undefined,
+      data
+    );
+    Object.assign(data, trackingPatch);
+    data.last_updated_at = new Date();
+
+    let reopenedIncrement = false;
+
+    if (
+      trackingPatch.manager_review_status === "Revisions Required" &&
+      existing.manager_review_status !== "Revisions Required"
+    ) {
+      reopenedIncrement = true;
+    }
+
+    const pipeline = await prisma.pipeline.findUnique({
+      where: { id: existing.pipeline_id },
+      select: { stages: true, department: { select: { name: true } } },
+    });
+    const stages = pipeline?.stages as any[] | undefined;
+
     if (data.stage_index !== undefined) {
-      const pipeline = await prisma.pipeline.findUnique({
-        where: { id: existing.pipeline_id },
-        select: { stages: true },
-      });
-      const stages = pipeline?.stages as any[] | undefined;
-      const lastIndex = stages ? stages.length - 1 : 0;
       const history = (existing.history as any[]) || [];
       history.push({
         stage_index: data.stage_index,
@@ -144,15 +310,48 @@ export const ticketService = {
         user: user?.display_name || "system",
       });
       data.history = history;
-      if (data.stage_index === lastIndex) {
+
+      const wasCompleted = isCompletedStage(stages, existing.stage_index);
+      const isNowCompleted = isCompletedStage(stages, data.stage_index);
+      if (isNowCompleted) {
         data.completed_at = new Date();
-      } else if (existing.stage_index === lastIndex) {
+      } else if (wasCompleted) {
         data.completed_at = null;
+        reopenedIncrement = true;
+      }
+
+      const approvalRequired =
+        trackingPatch.manager_approval_required ?? existing.manager_approval_required;
+      const currentReviewStatus =
+        trackingPatch.manager_review_status ?? existing.manager_review_status;
+      if (
+        isManagerReviewStage(stages, data.stage_index) &&
+        approvalRequired &&
+        currentReviewStatus !== "Approved"
+      ) {
+        data.manager_review_status = "Pending Review";
+        data.fields = { ...(mergedFields || {}), manager_review_status: "Pending Review" };
       }
     }
 
-    if (data.fields !== undefined) {
-      data.fields = { ...(existing.fields as any), ...data.fields };
+    if (pipeline?.department?.name === "General Operations") {
+      validateGeneralOpsRules({
+        stages,
+        stageIndex: data.stage_index ?? existing.stage_index,
+        assignedTo: data.assigned_to !== undefined ? data.assigned_to : existing.assigned_to,
+        dueDate: data.due_date !== undefined ? data.due_date : existing.due_date,
+        prevDueDate: existing.due_date,
+        fields: data.fields ?? mergedFields,
+        nextFollowUpAt: trackingPatch.next_follow_up_at,
+        managerApprovalRequired:
+          trackingPatch.manager_approval_required ?? existing.manager_approval_required,
+        managerReviewStatus:
+          data.manager_review_status ?? trackingPatch.manager_review_status ?? existing.manager_review_status,
+      });
+    }
+
+    if (reopenedIncrement) {
+      data.reopened_count = { increment: 1 };
     }
 
     const updated = await prisma.ticket.update({ where: { id }, data });

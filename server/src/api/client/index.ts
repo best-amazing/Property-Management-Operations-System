@@ -10,6 +10,7 @@ import contactsRouter from "./contacts";
 import dashboardRouter from "./dashboard";
 import announcementsRouter from "./announcements";
 import propertiesRouter from "./properties";
+import operationsDashboardRouter from "./operations-dashboard";
 import { requireAuth } from "../../utils/authMiddleware";
 
 const router = Router();
@@ -27,5 +28,6 @@ router.use("/contacts", contactsRouter);
 router.use("/dashboard", dashboardRouter);
 router.use("/announcements", announcementsRouter);
 router.use("/properties", propertiesRouter);
+router.use("/operations-dashboard", operationsDashboardRouter);
 
 export default router;

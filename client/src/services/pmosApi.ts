@@ -3,7 +3,7 @@ import {
   Department, CreateDepartmentRequest, UpdateDepartmentRequest,
   Pipeline, CreatePipelineRequest, UpdatePipelineRequest,
   Ticket, CreateTicketRequest, UpdateTicketRequest,
-  Note, CreateNoteRequest,
+  Note, CreateNoteRequest, TicketAttachment, UploadNoteResponse,
   User, CreateUserRequest, UpdateUserRequest,
   ActivityItem,
   StaffType, CreateStaffTypeRequest, UpdateStaffTypeRequest, Team,
@@ -138,6 +138,50 @@ export const pmosApi = {
     pmosApi.request<Note>(`/client/notes/${ticketId}`, { method: "POST", body: JSON.stringify(data) }),
   deleteNote: (id: string) =>
     pmosApi.request<void>(`/client/notes/${id}`, { method: "DELETE" }),
+  uploadTicketNoteFile: async (ticketId: string, file: File, stageIndex?: number): Promise<UploadNoteResponse> => {
+    const token = localStorage.getItem(TOKEN_KEY);
+    const form = new FormData();
+    form.append("file", file);
+    if (stageIndex !== undefined) form.append("stage_index", String(stageIndex));
+    const response = await fetch(`${API_BASE_URL}/client/tickets/${ticketId}/notes/upload`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({ error: response.statusText }));
+      throw new Error(err.error || response.statusText);
+    }
+    return response.json();
+  },
+  getTicketAttachments: (ticketId: string) =>
+    pmosApi.request<TicketAttachment[]>(`/client/tickets/${ticketId}/attachments`),
+  fetchTicketAttachmentBlobUrl: async (attachmentId: string): Promise<string> => {
+    const token = localStorage.getItem(TOKEN_KEY);
+    const response = await fetch(`${API_BASE_URL}/client/tickets/attachments/${attachmentId}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!response.ok) throw new Error("Failed to load attachment");
+    const blob = await response.blob();
+    return URL.createObjectURL(blob);
+  },
+  deleteTicketAttachment: (attachmentId: string) =>
+    pmosApi.request<{ deleted: boolean; id: string }>(`/client/tickets/attachments/${attachmentId}`, {
+      method: "DELETE",
+    }),
+
+  // Operations Dashboards (1–5)
+  getOperationsOverview: () => pmosApi.request<any>("/client/operations-dashboard/overview"),
+  getEmployeePerformance: () => pmosApi.request<any>("/client/operations-dashboard/employee-performance"),
+  getComplianceDeadlines: () => pmosApi.request<any>("/client/operations-dashboard/compliance-deadlines"),
+  getPipelineWorkload: () => pmosApi.request<any>("/client/operations-dashboard/pipeline-workload"),
+  getFinancialOverview: (month?: string) =>
+    pmosApi.request<any>(`/client/operations-dashboard/financial-overview${month ? `?month=${encodeURIComponent(month)}` : ""}`),
+  saveFinancialRecord: (data: Record<string, any>) =>
+    pmosApi.request<any>("/client/operations-dashboard/financial-overview", {
+      method: "POST",
+      body: JSON.stringify(data),
+    }),
 
   // ─── Activity & Admin ─────────────────────────────────────────────────────
   getActivity: () => pmosApi.request<ActivityItem[]>("/client/activity"),
@@ -170,6 +214,7 @@ export const pmosApi = {
 
   // ─── Properties ───────────────────────────────────────────────────────────
   getProperties: () => pmosApi.request<Property[]>("/admin/properties"),
+  getClientProperties: () => pmosApi.request<Property[]>("/client/properties"),
   getMyProperties: () => pmosApi.request<Property[]>("/client/properties?mine=true"),
   createProperty: (data: SavePropertyRequest) =>
     pmosApi.request<Property>("/admin/properties", { method: "POST", body: JSON.stringify(data) }),

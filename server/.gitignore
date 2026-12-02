@@ -6,3 +6,4 @@ build/
 coverage/
 .tsbuildinfo
 *.tsbuildinfo
+docker-compose.yaml

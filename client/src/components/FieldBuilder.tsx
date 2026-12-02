@@ -1,13 +1,117 @@
 import React from "react";
-import { PipelineField } from "../types/pmos";
+import { PipelineField, Property } from "../types/pmos";
 
 const FIELD_TYPES: { value: PipelineField["type"]; label: string }[] = [
   { value: "text", label: "Text" },
   { value: "textarea", label: "Long text" },
   { value: "number", label: "Number" },
+  { value: "currency", label: "Currency ($)" },
   { value: "date", label: "Date" },
+  { value: "yes_no", label: "Yes / No" },
   { value: "select", label: "Dropdown" },
+  { value: "property_select", label: "Property Dropdown" },
+  { value: "entity_select", label: "Entity / LLC Dropdown" },
 ];
+
+export const SPECIAL_PROPERTY_OPTIONS = [
+  "Portfolio-Wide",
+  "Corporate / Administrative",
+  "Not Property-Specific",
+];
+
+/**
+ * Shared input renderer for dynamic pipeline ticket fields (used in both
+ * NewTicketModal and TicketDrawer).
+ */
+export function PipelineFieldInput({
+  field,
+  value,
+  onChange,
+  properties = [],
+  onPropertySelect,
+  showRequiredMark = false,
+}: {
+  field: PipelineField;
+  value: any;
+  onChange: (value: any) => void;
+  properties?: Property[];
+  onPropertySelect?: (address: string) => void;
+  showRequiredMark?: boolean;
+}) {
+  const val = value ?? "";
+  const requiredMark = showRequiredMark && field.required ? <span style={{ color: "#c00" }}>*</span> : null;
+
+  const renderControl = () => {
+    switch (field.type) {
+      case "textarea":
+        return <textarea value={val} onChange={e => onChange(e.target.value)} />;
+      case "select":
+      case "entity_select":
+        return (
+          <select value={val} onChange={e => onChange(e.target.value)}>
+            <option value="">—</option>
+            {(field.options ?? []).map(o => <option key={o} value={o}>{o}</option>)}
+          </select>
+        );
+      case "property_select": {
+        const propertyNames = properties.map(p => p.name);
+        const allOptions = Array.from(new Set([...propertyNames, ...SPECIAL_PROPERTY_OPTIONS]));
+        return (
+          <select
+            value={val}
+            onChange={e => {
+              const selectedName = e.target.value;
+              onChange(selectedName);
+              if (onPropertySelect) {
+                const match = properties.find(p => p.name === selectedName);
+                if (match?.address) onPropertySelect(match.address);
+              }
+            }}
+          >
+            <option value="">—</option>
+            {allOptions.map(o => <option key={o} value={o}>{o}</option>)}
+          </select>
+        );
+      }
+      case "yes_no":
+        return (
+          <select value={val} onChange={e => onChange(e.target.value)}>
+            <option value="">—</option>
+            <option value="Yes">Yes</option>
+            <option value="No">No</option>
+          </select>
+        );
+      case "currency":
+        return (
+          <div style={{ display: "flex", alignItems: "center", gap: 6 }}>
+            <span style={{ fontWeight: 600, color: "var(--muted)" }}>$</span>
+            <input
+              type="number"
+              step="0.01"
+              min="0"
+              placeholder="0.00"
+              style={{ flex: 1 }}
+              value={val}
+              onChange={e => onChange(e.target.value)}
+            />
+          </div>
+        );
+      case "date":
+        return <input type="date" value={val} onChange={e => onChange(e.target.value)} />;
+      case "number":
+        return <input type="number" value={val} onChange={e => onChange(e.target.value)} />;
+      default:
+        return <input value={val} onChange={e => onChange(e.target.value)} />;
+    }
+  };
+
+  return (
+    <div className="pmos-field">
+      <label>{field.label} {requiredMark}</label>
+      {renderControl()}
+    </div>
+  );
+}
 
 // Helper: turn a list of fields into a stable unique key for the ticket form.
 export function fieldMeta(item: PipelineField, fallback: string): PipelineField {
@@ -58,7 +162,7 @@ export function FieldBuilder({ fields, onChange }: {
               Required
             </label>
             <button type="button" className="pmos-row-x" onClick={() => remove(i)}>&times;</button>
-            {f.type === "select" && (
+            {(f.type === "select" || f.type === "entity_select") && (
               <input
                 style={{ flex: "1 1 100%", marginTop: 4 }}
                 placeholder="Dropdown options, comma separated (e.g. Hot, Warm, Cold)"

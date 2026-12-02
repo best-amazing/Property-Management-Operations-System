@@ -16,6 +16,24 @@ function tagSelect(id: keyof typeof PIPELINE_TAG_FIELDS) {
   return { key: "tag", label: tf.label, type: "select" as const, options: tf.options };
 }
 
+const COMMON_BLUEPRINT_FIELDS = [
+  { key: "property_address", label: "Property Address", type: "text", required: false },
+  { key: "entity", label: "Entity / LLC", type: "entity_select", required: false, options: ["AB Investment Group LLC", "Portfolio-Wide", "Corporate / Administrative"] },
+  { key: "task_description", label: "Task Description", type: "textarea", required: false },
+  { key: "expected_deliverable", label: "Expected Deliverable", type: "text", required: false },
+  { key: "estimated_cost", label: "Estimated Cost", type: "currency", required: false },
+  { key: "actual_cost", label: "Actual Cost", type: "currency", required: false },
+  { key: "amount_involved", label: "Amount Involved", type: "currency", required: false },
+  { key: "external_contact", label: "External Contact", type: "text", required: false },
+  { key: "contact_provider", label: "Contact / Provider", type: "text", required: false },
+  { key: "waiting_on", label: "Waiting On", type: "text", required: false },
+  { key: "next_follow_up_date", label: "Next Follow-Up Date", type: "date", required: false },
+  { key: "manager_approval_required", label: "Manager Approval Required", type: "yes_no", required: false },
+  { key: "manager_review_status", label: "Manager Review Status", type: "select", required: false, options: ["Not Required", "Pending Review", "Approved", "Revisions Required", "Rejected / Reconsider"] },
+  { key: "reason_for_delay", label: "Reason for Delay / Hold", type: "textarea", required: false },
+  { key: "completion_summary", label: "Completion Summary", type: "textarea", required: false },
+];
+
 async function main() {
   console.log("🌱 Starting PMOS seed...");
 
@@ -53,10 +71,11 @@ async function main() {
       department_id: departmentMap["Property Management"],
       created_by: "admin",
       ticket_fields: [
-        { key: "property", label: "Property", type: "text", required: true },
+        { key: "property", label: "Property Name", type: "property_select", required: true },
         { key: "unit", label: "Unit", type: "text" },
         tagSelect("leasing"),
         catSelect("leasing"),
+        ...COMMON_BLUEPRINT_FIELDS,
       ],
     },
     {
@@ -73,10 +92,11 @@ async function main() {
       department_id: departmentMap["Property Management"],
       created_by: "admin",
       ticket_fields: [
-        { key: "property", label: "Property", type: "text" },
+        { key: "property", label: "Property Name", type: "property_select" },
         { key: "unit", label: "Unit", type: "text" },
         tagSelect("maintenance"),
         catSelect("maintenance"),
+        ...COMMON_BLUEPRINT_FIELDS,
       ],
     },
     {
@@ -92,10 +112,11 @@ async function main() {
       created_by: "admin",
       category_field: PIPELINE_CATEGORY_FIELDS.turns,
       ticket_fields: [
-        { key: "property", label: "Property", type: "text" },
+        { key: "property", label: "Property Name", type: "property_select" },
         { key: "unit", label: "Unit", type: "text" },
         tagSelect("turns"),
         catSelect("turns"),
+        ...COMMON_BLUEPRINT_FIELDS,
       ],
     },
     {
@@ -112,10 +133,11 @@ async function main() {
       created_by: "admin",
       category_field: PIPELINE_CATEGORY_FIELDS.escalation,
       ticket_fields: [
-        { key: "property", label: "Property", type: "text" },
+        { key: "property", label: "Property Name", type: "property_select" },
         { key: "unit", label: "Unit", type: "text" },
         tagSelect("escalation"),
         catSelect("escalation"),
+        ...COMMON_BLUEPRINT_FIELDS,
       ],
     },
     {
@@ -130,7 +152,123 @@ async function main() {
       default_checklist: ["Owner verified","Property valued","Offer sent"],
       department_id: departmentMap["Acquisition Department"],
       created_by: "admin",
-    }
+      ticket_fields: [
+        { key: "property", label: "Property Name", type: "property_select" },
+        tagSelect("cold_calling"),
+        ...COMMON_BLUEPRINT_FIELDS,
+      ],
+    },
+    ...([
+      {
+        id: "utilities",
+        label: "01 — Utilities & Service Accounts",
+        code: "01",
+        stages: [
+          "New Request",
+          "Account Verification",
+          "Action in Progress",
+          "Awaiting Provider",
+          "Payment / Confirmation Pending",
+          "Manager Review",
+          "Completed",
+          "On Hold",
+        ],
+      },
+      {
+        id: "financial_ops",
+        label: "02 — Financial Operations & Cash Flow",
+        code: "02",
+        stages: [
+          "New Financial Task",
+          "Data Collection",
+          "Processing / Reconciliation",
+          "Awaiting Payment / Third Party",
+          "Financial Review",
+          "Manager Review",
+          "Completed",
+          "On Hold",
+        ],
+      },
+      {
+        id: "taxes_compliance",
+        label: "03 — Taxes, Compliance & Legal",
+        code: "03",
+        stages: [
+          "New Compliance Task",
+          "Requirements Verification",
+          "Documentation / Application",
+          "Awaiting Municipality / Agency",
+          "Correction / Resolution in Progress",
+          "Manager Review",
+          "Resolved / Completed",
+          "On Hold",
+        ],
+      },
+      {
+        id: "financing_banking",
+        label: "04 — Financing, Banking & Insurance",
+        code: "04",
+        stages: [
+          "New Request",
+          "Institution / Provider Contact",
+          "Requirements & Documents",
+          "Submitted / Under Review",
+          "Awaiting Institution",
+          "Terms / Approval Review",
+          "Execution / Closing",
+          "Completed",
+          "On Hold",
+        ],
+      },
+      {
+        id: "general_admin",
+        label: "05 — General Admin & Special Projects",
+        code: "05",
+        stages: [
+          "New Assignment",
+          "Planning / Research",
+          "In Progress",
+          "Awaiting Input",
+          "Submission / Review",
+          "Manager Review",
+          "Revision Requested",
+          "Completed",
+          "On Hold",
+        ],
+      },
+    ] as const).map((gp) => ({
+      id: gp.id,
+      label: gp.label,
+      code: gp.code,
+      stages: [...gp.stages],
+      tag_field: {
+        label: "Priority",
+        options: [
+          { name: "P1 — Critical", swatch: "Rust",  slaDays: 1 },
+          { name: "P2 — High",     swatch: "Amber", slaDays: 3 },
+          { name: "P3 — Normal",   swatch: "Pine",  slaDays: 5 },
+          { name: "P4 — Low",      swatch: "Slate", slaDays: 10 },
+        ],
+      },
+      category_field: PIPELINE_CATEGORY_FIELDS[gp.id],
+      default_checklist: [
+        "Owner & delivery deadline assigned",
+        "Supporting documentation attached",
+        "Outcome & completion summary documented",
+      ],
+      department_id: departmentMap["General Operations"],
+      created_by: "admin",
+      ticket_fields: [
+        { key: "property", label: "Property Name", type: "property_select", required: false },
+        { ...tagSelect(gp.id as keyof typeof PIPELINE_TAG_FIELDS), required: true },
+        { ...catSelect(gp.id as keyof typeof PIPELINE_CATEGORY_FIELDS), required: true },
+        ...COMMON_BLUEPRINT_FIELDS.map(f =>
+          f.key === "manager_approval_required" || f.key === "manager_review_status"
+            ? { ...f, required: true }
+            : f
+        ),
+      ],
+    }))
   ];
 
   for (const p of pipelinesData) {
@@ -175,7 +313,7 @@ async function main() {
     { username: "jordan", display_name: "Jordan Lee",  password: "jordan123", role: "staff", staff_type_id: pmStaffType.id },
     { username: "hunter", display_name: "Hunter Blake", password: "hunter123", role: "staff", staff_type_id: acqStaffType.id },
     { username: "ephraimedy@gmail.com", display_name: "Ephraim Admin", password: "Ed1d1ongeph@", role: "admin", staff_type_id: null },
-    { username: "saintsidus@gmail.com", display_name: "Saintsidus Staff", password: "Ed1d1ongeph@", role: "staff", staff_type_id: pmStaffType.id },
+    { username: "saintsidus@gmail.com", display_name: "Saintsidus Admin", password: "Ed1d1ongeph@", role: "admin", staff_type_id: null },
     { username: "jeffephraim8@gmail.com", display_name: "Jeff Acq", password: "Ed1d1ongeph@", role: "staff", staff_type_id: acqStaffType.id },
   ];
 

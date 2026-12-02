@@ -7,6 +7,7 @@ import { History } from "./pages/History";
 import { AdminSettings } from "./pages/AdminSettings";
 import { ContactsDirectory } from "./pages/ContactsDirectory";
 import { KnowledgeDashboard } from "./pages/KnowledgeDashboard";
+import { OperationsDashboard } from "./pages/OperationsDashboard";
 import { queryClient } from "./queryClient";
 
 export default function App() {
@@ -22,6 +23,7 @@ export default function App() {
           <Route path="/admin" element={<AdminSettings />} />
           <Route path="/directory" element={<ContactsDirectory />} />
           <Route path="/dashboard" element={<KnowledgeDashboard />} />
+          <Route path="/operations-dashboard" element={<OperationsDashboard />} />
         </Routes>
       </BrowserRouter>
     </QueryClientProvider>

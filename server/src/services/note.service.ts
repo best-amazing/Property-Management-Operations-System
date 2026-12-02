@@ -11,6 +11,10 @@ export const noteService = {
     });
 
     const note = await prisma.note.create({ data });
+    await prisma.ticket.update({
+      where: { id: data.ticket_id },
+      data: { last_updated_at: new Date() },
+    });
 
     if (ticket?.assigned_to) {
       const email = await resolveAssigneeEmail(ticket.assigned_to);

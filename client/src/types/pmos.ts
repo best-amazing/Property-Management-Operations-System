@@ -45,7 +45,7 @@ export interface User {
 export interface PipelineField {
   key: string;
   label: string;
-  type: "text" | "textarea" | "select" | "date" | "number";
+  type: "text" | "textarea" | "select" | "date" | "number" | "currency" | "yes_no" | "property_select" | "entity_select";
   required?: boolean;
   options?: string[];
 }
@@ -88,9 +88,14 @@ export interface Ticket {
   priority?: string | null;
   fields?: Record<string, any>;
   created_at: string;
+  last_updated_at?: string;
   stage_entered_at: string;
   completed_at?: string | null;
   due_date?: string | null;
+  next_follow_up_at?: string | null;
+  manager_approval_required?: boolean;
+  manager_review_status?: string | null;
+  reopened_count?: number;
 }
 
 // ─── Note ─────────────────────────────────────────────────────────────────────
@@ -218,6 +223,23 @@ export interface UpdateTicketRequest {
 export interface CreateNoteRequest {
   text: string;
 }
+
+export interface TicketAttachment {
+  id: string;
+  ticket_id: string;
+  stage_index?: number | null;
+  file_name: string;
+  mime_type: string;
+  size: number;
+  storage_key: string;
+  extracted_note_id?: string | null;
+  uploaded_by: string;
+  created_at: string;
+}
+
+export type UploadNoteResponse =
+  | { extracted: true; note: Note }
+  | { extracted: false; attachment: TicketAttachment };
 
 // ─── Activity ─────────────────────────────────────────────────────────────────
 export interface StageTransition {

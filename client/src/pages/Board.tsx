@@ -4,8 +4,10 @@ import { AnnouncementsBell } from "../components/AnnouncementsBell";
 import { useQueryClient } from "@tanstack/react-query";
 import { DragDropContext, Droppable, Draggable, DropResult } from "@hello-pangea/dnd";
 import { pmosApi } from "../services/pmosApi";
-import { Pipeline, Ticket, User, Note, NoteActivity, ActivityItem, PipelineField } from "../types/pmos";
+import { Pipeline, Ticket, User, Note, NoteActivity, ActivityItem, PipelineField, Property, TicketAttachment } from "../types/pmos";
+import { PipelineFieldInput } from "../components/FieldBuilder";
 import { avatarSwatch, initials, ageDays, fmtDate } from "../utils/ui";
+import { SAVED_VIEWS, SavedViewId, filterTicketsBySavedView, groupTickets, isTicketOverdue } from "../utils/savedViews";
 import { usePipelines, useTickets, useUsers, useMe, useDepartments, QUERY_KEYS } from "../hooks/useApi";
 import toast from "react-hot-toast";
 
@@ -114,10 +116,13 @@ function BoardColumn({ pipeline, stage, stageIndex, tickets, onOpen, onAddTicket
 }
 
 /* ── Ticket drawer ── */
-function TicketDrawer({ ticket, pipeline, users, me, onClose, onDeleted }: {
-  ticket: Ticket | null; pipeline: Pipeline | null; users: User[]; me: any; onClose: () => void; onDeleted: (id: string) => void;
+function TicketDrawer({ ticket, pipeline, users, properties = [], me, onClose, onDeleted }: {
+  ticket: Ticket | null; pipeline: Pipeline | null; users: User[]; properties?: Property[]; me: any; onClose: () => void; onDeleted: (id: string) => void;
 }) {
   const [notes, setNotes] = useState<Note[]>([]);
+  const [attachments, setAttachments] = useState<TicketAttachment[]>([]);
+  const [uploadingFile, setUploadingFile] = useState(false);
+  const [previewAttachment, setPreviewAttachment] = useState<{ attachment: TicketAttachment; url: string } | null>(null);
   const [noteText, setNoteText] = useState("");
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [editingNoteText, setEditingNoteText] = useState("");
@@ -150,8 +155,9 @@ function TicketDrawer({ ticket, pipeline, users, me, onClose, onDeleted }: {
       setDueDate(ticket.due_date ? ticket.due_date.split('T')[0] : "");
       setFields(ticket.fields ?? {});
       pmosApi.getNotes(ticket.id).then(setNotes).catch(() => {});
+      pmosApi.getTicketAttachments(ticket.id).then(setAttachments).catch(() => {});
     } else {
-      setNotes([]); setTitle(""); setProperty(""); setUnit(""); setAssignedTo(""); setTag(""); setChecklist([]); setCompletedAt(null); setFields({});
+      setNotes([]); setAttachments([]); setPreviewAttachment(null); setTitle(""); setProperty(""); setUnit(""); setAssignedTo(""); setTag(""); setChecklist([]); setCompletedAt(null); setFields({});
     }
   }, [ticket]);
 
@@ -160,6 +166,52 @@ function TicketDrawer({ ticket, pipeline, users, me, onClose, onDeleted }: {
     const note = await pmosApi.createNote(ticket.id, { text: noteText.trim() });
     setNotes(prev => [...prev, note]);
     setNoteText("");
+  };
+
+  const handleUploadNoteFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!ticket || !file) return;
+    setUploadingFile(true);
+    try {
+      const res = await pmosApi.uploadTicketNoteFile(ticket.id, file, stageIndex);
+      if (res.extracted) {
+        setNotes(prev => [...prev, res.note]);
+        toast.success(`Extracted note from ${file.name}`);
+      } else {
+        setAttachments(prev => [res.attachment, ...prev]);
+        toast.success(`Saved ${file.name} to attachments`);
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Failed to upload file");
+    } finally {
+      setUploadingFile(false);
+    }
+  };
+
+  const openAttachmentPreview = async (attachment: TicketAttachment) => {
+    try {
+      const url = await pmosApi.fetchTicketAttachmentBlobUrl(attachment.id);
+      setPreviewAttachment({ attachment, url });
+    } catch (err: any) {
+      toast.error(err.message || "Failed to load attachment");
+    }
+  };
+
+  const closeAttachmentPreview = () => {
+    if (previewAttachment?.url) URL.revokeObjectURL(previewAttachment.url);
+    setPreviewAttachment(null);
+  };
+
+  const deleteAttachment = async (attachmentId: string) => {
+    try {
+      await pmosApi.deleteTicketAttachment(attachmentId);
+      setAttachments(prev => prev.filter(a => a.id !== attachmentId));
+      if (previewAttachment?.attachment.id === attachmentId) closeAttachmentPreview();
+      toast.success("Attachment deleted");
+    } catch (err: any) {
+      toast.error(err.message || "Failed to delete attachment");
+    }
   };
 
   const saveNote = async (noteId: string) => {
@@ -198,7 +250,7 @@ function TicketDrawer({ ticket, pipeline, users, me, onClose, onDeleted }: {
       (window as any).__pmos_refresh?.();
       onClose();
     } catch (e: any) {
-      alert("Save failed: " + (e.message || "Unknown error"));
+      toast.error(e.message || "Save failed");
     } finally {
       setSaving(false);
     }
@@ -211,11 +263,19 @@ function TicketDrawer({ ticket, pipeline, users, me, onClose, onDeleted }: {
   const markComplete = async () => {
     if (!ticket || !pipeline) return;
     const stages = pipeline.stages as string[];
-    const lastIndex = stages.length - 1;
-    const updated = await pmosApi.updateTicket(ticket.id, { stage_index: lastIndex });
-    setCompletedAt(updated.completed_at);
-    setStageIndex(lastIndex);
-    (window as any).__pmos_refresh?.();
+    const completedIdx = stages.findIndex(s => {
+      const n = s.trim().toLowerCase();
+      return n === "completed" || n === "resolved / completed";
+    });
+    const targetIndex = completedIdx >= 0 ? completedIdx : stages.length - 1;
+    try {
+      const updated = await pmosApi.updateTicket(ticket.id, { stage_index: targetIndex });
+      setCompletedAt(updated.completed_at);
+      setStageIndex(targetIndex);
+      (window as any).__pmos_refresh?.();
+    } catch (e: any) {
+      toast.error(e.message || "Cannot complete task");
+    }
   };
 
   const reopen = async () => {
@@ -244,10 +304,20 @@ function TicketDrawer({ ticket, pipeline, users, me, onClose, onDeleted }: {
               <input value={title} onChange={e => setTitle(e.target.value)} />
             </div>
             <div className="pmos-row2">
-              <div className="pmos-field">
-                <label>Property</label>
-                <input value={property} onChange={e => setProperty(e.target.value)} />
-              </div>
+              {((pipeline.ticket_fields as PipelineField[] | undefined)?.find(f => f.key === "property")?.type === "property_select") ? (
+                <PipelineFieldInput
+                  field={(pipeline.ticket_fields as PipelineField[]).find(f => f.key === "property")!}
+                  value={property}
+                  properties={properties}
+                  onChange={v => setProperty(v)}
+                  onPropertySelect={addr => setFields(prev => ({ ...prev, property_address: addr }))}
+                />
+              ) : (
+                <div className="pmos-field">
+                  <label>Property</label>
+                  <input value={property} onChange={e => setProperty(e.target.value)} />
+                </div>
+              )}
               <div className="pmos-field">
                 <label>Unit</label>
                 <input value={unit} onChange={e => setUnit(e.target.value)} />
@@ -276,6 +346,11 @@ function TicketDrawer({ ticket, pipeline, users, me, onClose, onDeleted }: {
               <label>Due by</label>
               <input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} />
             </div>
+            <div style={{ display: "flex", flexWrap: "wrap", gap: 12, fontSize: 12, color: "var(--ink-soft)", marginBottom: 10 }}>
+              <span>Created: <b>{fmtDate(ticket.created_at)}</b></span>
+              {ticket.last_updated_at && <span>Last updated: <b>{fmtDate(ticket.last_updated_at)}</b></span>}
+              {completedAt && <span>Completed: <b>{fmtDate(completedAt)}</b></span>}
+            </div>
             <div className="pmos-row2">
               <div className="pmos-field">
                 <label>Assigned to</label>
@@ -298,29 +373,16 @@ function TicketDrawer({ ticket, pipeline, users, me, onClose, onDeleted }: {
               <div className="pmos-custom-fields">
                 {((pipeline.ticket_fields as PipelineField[] | undefined) ?? [])
                   .filter(f => !["property", "unit", "tag"].includes(f.key))
-                  .map(f => {
-                  const val = fields[f.key] ?? "";
-                  const set = (v: any) => setFields(prev => ({ ...prev, [f.key]: v }));
-                  return (
-                    <div className="pmos-field" key={f.key}>
-                      <label>{f.label}</label>
-                      {f.type === "textarea" ? (
-                        <textarea value={val} onChange={e => set(e.target.value)} />
-                      ) : f.type === "select" ? (
-                        <select value={val} onChange={e => set(e.target.value)}>
-                          <option value="">—</option>
-                          {(f.options ?? []).map(o => <option key={o} value={o}>{o}</option>)}
-                        </select>
-                      ) : f.type === "date" ? (
-                        <input type="date" value={val} onChange={e => set(e.target.value)} />
-                      ) : f.type === "number" ? (
-                        <input type="number" value={val} onChange={e => set(e.target.value)} />
-                      ) : (
-                        <input value={val} onChange={e => set(e.target.value)} />
-                      )}
-                    </div>
-                  );
-                })}
+                  .map(f => (
+                    <PipelineFieldInput
+                      key={f.key}
+                      field={f}
+                      value={fields[f.key]}
+                      properties={properties}
+                      onChange={v => setFields(prev => ({ ...prev, [f.key]: v }))}
+                      onPropertySelect={addr => setFields(prev => ({ ...prev, property_address: addr }))}
+                    />
+                  ))}
               </div>
             )}
             <div className="pmos-field">
@@ -361,7 +423,7 @@ function TicketDrawer({ ticket, pipeline, users, me, onClose, onDeleted }: {
                       </div>
                     </div>
                   ) : (
-                    <div className="txt">
+                    <div className="txt" style={{ whiteSpace: "pre-wrap" }}>
                       {n.text}
                       {canComment && n.author === me?.display_name && (
                         <>
@@ -382,9 +444,73 @@ function TicketDrawer({ ticket, pipeline, users, me, onClose, onDeleted }: {
                   onChange={e => setNoteText(e.target.value)}
                   style={{ width: "100%", fontSize: 13, padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 6, background: "var(--bg)" }}
                 />
-                <button className="pmos-btn primary sm" onClick={addNote}>Add note</button>
+                <div style={{ display: "flex", gap: 8, alignItems: "center", flexWrap: "wrap" }}>
+                  <button className="pmos-btn primary sm" onClick={addNote}>Add note</button>
+                  <label className="pmos-btn sm" style={{ cursor: uploadingFile ? "wait" : "pointer", margin: 0 }}>
+                    {uploadingFile ? "Uploading…" : "Upload note / file"}
+                    <input
+                      type="file"
+                      accept=".txt,.md,.csv,.pdf,.docx,.png,.jpg,.jpeg,.webp,.xlsx,.xls"
+                      style={{ display: "none" }}
+                      disabled={uploadingFile}
+                      onChange={handleUploadNoteFile}
+                    />
+                  </label>
+                </div>
               </div>
             )}
+            <hr className="pmos-divider" />
+            <div className="pmos-field">
+              <label>Attachments</label>
+              {attachments.length === 0 ? (
+                <div className="pmos-note-empty">No attachments uploaded.</div>
+              ) : (
+                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                  {attachments.map(a => {
+                    const stageLabel =
+                      a.stage_index !== null && a.stage_index !== undefined
+                        ? (stages?.[a.stage_index] ?? `Stage ${a.stage_index + 1}`)
+                        : null;
+                    return (
+                      <div
+                        key={a.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 8,
+                          padding: "6px 8px",
+                          border: "1px solid var(--line)",
+                          borderRadius: 6,
+                          fontSize: 12,
+                        }}
+                      >
+                        <div style={{ minWidth: 0, flex: 1 }}>
+                          <div style={{ fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                            {a.file_name}
+                          </div>
+                          <div style={{ color: "var(--ink-soft)", fontSize: 11 }}>
+                            {Math.max(1, Math.round(a.size / 1024))} KB
+                            {stageLabel ? ` · ${stageLabel}` : ""}
+                            {` · ${a.uploaded_by}`}
+                          </div>
+                        </div>
+                        <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                          <button type="button" className="pmos-btn sm" onClick={() => openAttachmentPreview(a)}>
+                            View
+                          </button>
+                          {(canComment || canEdit || me?.role === "admin") && (
+                            <button type="button" className="pmos-btn sm" onClick={() => deleteAttachment(a.id)}>
+                              Delete
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -394,6 +520,44 @@ function TicketDrawer({ ticket, pipeline, users, me, onClose, onDeleted }: {
           {canEdit && <button className="pmos-btn primary" onClick={save} disabled={saving}>{saving ? "Saving…" : "Save"}</button>}
         </div>
       </div>
+      {previewAttachment && (
+        <div className="pmos-modal-bg show" onClick={closeAttachmentPreview}>
+          <div className="pmos-modal" style={{ maxWidth: 760, width: "92vw" }} onClick={e => e.stopPropagation()}>
+            <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 10 }}>
+              <h3 style={{ margin: 0, fontSize: 15, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {previewAttachment.attachment.file_name}
+              </h3>
+              <div style={{ display: "flex", gap: 8 }}>
+                <a
+                  className="pmos-btn sm"
+                  href={previewAttachment.url}
+                  download={previewAttachment.attachment.file_name}
+                >
+                  Download
+                </a>
+                <button type="button" className="pmos-btn sm" onClick={closeAttachmentPreview}>Close</button>
+              </div>
+            </div>
+            {previewAttachment.attachment.mime_type.startsWith("image/") ? (
+              <img
+                src={previewAttachment.url}
+                alt={previewAttachment.attachment.file_name}
+                style={{ maxWidth: "100%", maxHeight: "70vh", display: "block", margin: "0 auto", borderRadius: 6 }}
+              />
+            ) : previewAttachment.attachment.mime_type === "application/pdf" ? (
+              <iframe
+                src={previewAttachment.url}
+                title={previewAttachment.attachment.file_name}
+                style={{ width: "100%", height: "70vh", border: "1px solid var(--line)", borderRadius: 6 }}
+              />
+            ) : (
+              <p style={{ fontSize: 13, color: "var(--ink-soft)" }}>
+                Inline preview is not available for this file type. Use <strong>Download</strong> above to open it.
+              </p>
+            )}
+          </div>
+        </div>
+      )}
     </>
   );
 }
@@ -454,8 +618,8 @@ function ActivityModal({ isOpen, onClose }: { isOpen: boolean; onClose: () => vo
 }
 
 /* ── New ticket modal ── */
-function NewTicketModal({ pipeline, stageIndex = 0, users, onClose, onCreated }: {
-  pipeline: Pipeline | null; stageIndex?: number; users: User[]; onClose: () => void; onCreated: (t: Ticket) => void;
+function NewTicketModal({ pipeline, stageIndex = 0, users, properties = [], onClose, onCreated }: {
+  pipeline: Pipeline | null; stageIndex?: number; users: User[]; properties?: Property[]; onClose: () => void; onCreated: (t: Ticket) => void;
 }) {
   const [title, setTitle] = useState("");
   const [assignedTo, setAssignedTo] = useState("");
@@ -483,66 +647,42 @@ function NewTicketModal({ pipeline, stageIndex = 0, users, onClose, onCreated }:
     if (property) payload.property = property;
     if (unit) payload.unit = unit;
     if (Object.keys(rest).length > 0) payload.fields = rest;
-    const ticket = await pmosApi.createTicket(payload);
-    onCreated(ticket);
-    onClose();
+    try {
+      const ticket = await pmosApi.createTicket(payload);
+      onCreated(ticket);
+      onClose();
+    } catch (e: any) {
+      toast.error(e.message || "Failed to create ticket");
+    }
   };
 
   const setValue = (key: string, v: any) => setValues(prev => ({ ...prev, [key]: v }));
 
-  const renderField = (f: PipelineField) => {
-    const val = values[f.key] ?? "";
-    const required = f.required ? <span style={{ color: "#c00" }}>*</span> : null;
-    switch (f.type) {
-      case "textarea":
-        return (
-          <div className="pmos-field" key={f.key}>
-            <label>{f.label} {required}</label>
-            <textarea value={val} onChange={e => setValue(f.key, e.target.value)} />
-          </div>
-        );
-      case "select":
-        return (
-          <div className="pmos-field" key={f.key}>
-            <label>{f.label} {required}</label>
-            <select value={val} onChange={e => setValue(f.key, e.target.value)}>
-              <option value="">—</option>
-              {(f.options ?? []).map(o => <option key={o} value={o}>{o}</option>)}
-            </select>
-          </div>
-        );
-      case "date":
-        return (
-          <div className="pmos-field" key={f.key}>
-            <label>{f.label} {required}</label>
-            <input type="date" value={val} onChange={e => setValue(f.key, e.target.value)} />
-          </div>
-        );
-      case "number":
-        return (
-          <div className="pmos-field" key={f.key}>
-            <label>{f.label} {required}</label>
-            <input type="number" value={val} onChange={e => setValue(f.key, e.target.value)} />
-          </div>
-        );
-      default:
-        return (
-          <div className="pmos-field" key={f.key}>
-            <label>{f.label} {required}</label>
-            <input value={val} onChange={e => setValue(f.key, e.target.value)} />
-          </div>
-        );
-    }
-  };
+  const renderField = (f: PipelineField) => (
+    <PipelineFieldInput
+      key={f.key}
+      field={f}
+      value={values[f.key]}
+      properties={properties}
+      showRequiredMark
+      onChange={v => setValue(f.key, v)}
+      onPropertySelect={addr => setValue("property_address", addr)}
+    />
+  );
 
   if (!pipeline) return null;
+
+  const isGeneralOps =
+    pipeline.department?.name === "General Operations" ||
+    ["utilities", "financial_ops", "taxes_compliance", "financing_banking", "general_admin"].includes(pipeline.id);
+  const reqMark = isGeneralOps ? <span style={{ color: "#c00" }}>*</span> : null;
 
   return (
     <div className="pmos-modal-bg show" onClick={onClose}>
       <div className="pmos-modal" onClick={e => e.stopPropagation()}>
         <h3>New ticket</h3>
         <div className="pmos-field">
-          <label>Title</label>
+          <label>Title <span style={{ color: "#c00" }}>*</span></label>
           <input
             id="n-title"
             placeholder="e.g. Maplewood #5A — Jane Doe"
@@ -555,14 +695,14 @@ function NewTicketModal({ pipeline, stageIndex = 0, users, onClose, onCreated }:
         {fields.map(f => renderField(f))}
 
         <div className="pmos-field">
-          <label>Assigned To</label>
+          <label>Assigned To {reqMark}</label>
           <select value={assignedTo} onChange={e => setAssignedTo(e.target.value)}>
             <option value="">—</option>
             {users.map(u => <option key={u.id} value={u.display_name}>{u.display_name}</option>)}
           </select>
         </div>
         <div className="pmos-field">
-          <label>Due by</label>
+          <label>Due by {reqMark}</label>
           <input type="date" value={dueDate} onChange={e => setDueDate(e.target.value)} />
         </div>
         <div className="pmos-field">
@@ -588,11 +728,17 @@ export const Board: React.FC = () => {
   const [activeDeptId, setActiveDeptId] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<"board" | "history">("board");
   const [filterMine, setFilterMine] = useState(false);
+  const [savedView, setSavedView] = useState<SavedViewId>("all");
   const [openTicket, setOpenTicket] = useState<Ticket | null>(null);
   const [showActivity, setShowActivity] = useState(false);
   const [showNewTicket, setShowNewTicket] = useState(false);
   const [newTicketStage, setNewTicketStage] = useState(0);
   const [pipelineCounts, setPipelineCounts] = useState<Record<string, number>>({});
+  const [properties, setProperties] = useState<Property[]>([]);
+
+  useEffect(() => {
+    pmosApi.getClientProperties().then(setProperties).catch(() => {});
+  }, []);
 
   const { data: me } = useMe();
   const { data: allPipelines = [] } = usePipelines();
@@ -774,7 +920,8 @@ export const Board: React.FC = () => {
     try {
       await pmosApi.updateTicket(ticketId, { stage_index: destStage });
       refreshTickets();
-    } catch {
+    } catch (e: any) {
+      toast.error(e.message || "Stage update failed");
       refreshTickets();
     }
   };
@@ -783,20 +930,15 @@ export const Board: React.FC = () => {
   const tagOpts = activePipeline ? (activePipeline.tag_field as any)?.options ?? [] : [];
   const slaNoteText = tagOpts.map((o: any) => `${o.name} ${o.slaDays}d`).join(' · ');
 
-  const visibleTickets = filterMine && me
-    ? tickets.filter(t => t.assigned_to === me.display_name)
-    : tickets;
+  const visibleTickets = React.useMemo(
+    () => filterTicketsBySavedView(tickets, savedView, activePipeline, me?.display_name),
+    [tickets, savedView, activePipeline, me?.display_name]
+  );
 
   const completedTickets = tickets.filter(t => t.completed_at);
 
   const open = visibleTickets.filter(t => !t.completed_at).length;
-  const overdue = visibleTickets.filter(t => {
-    if (t.completed_at) return false;
-    const opt = tagOpts.find((o: any) => o.name === t.tag);
-    const slaOverdue = !!(opt && ageDays(t.stage_entered_at) >= opt.slaDays);
-    const dueOverdue = !!(t.due_date && new Date(t.due_date).getTime() < Date.now());
-    return slaOverdue || dueOverdue;
-  }).length;
+  const overdue = visibleTickets.filter(t => isTicketOverdue(t, tagOpts)).length;
 
   if (!me) return null;
 
@@ -810,6 +952,7 @@ export const Board: React.FC = () => {
         <div className="pmos-title-row">
           <div className="pmos-title">AB Investment Groups</div>
           <div className="pmos-nav-links">
+            <Link to="/operations-dashboard" className="pmos-btn sm">Operations Overview</Link>
             <Link to="/history" className="pmos-btn sm">History</Link>
             <Link to="/directory" className="pmos-btn sm">Directory</Link>
             <Link to="/dashboard" className="pmos-btn sm">Knowledge Base</Link>
@@ -902,10 +1045,19 @@ export const Board: React.FC = () => {
           <div className={`stat ${overdue > 0 ? "overdue" : ""}`}><b>{overdue}</b> overdue</div>
           <div className="stat"><b>{completedTickets.length}</b> done</div>
         </div>
-        <div className="pmos-filter">
-          <select value={filterMine ? "mine" : "all"} onChange={e => setFilterMine(e.target.value === "mine")}>
-            <option value="all">All tickets</option>
-            <option value="mine">Assigned to me</option>
+        <div className="pmos-filter" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+          <select
+            aria-label="Saved Views"
+            value={savedView}
+            onChange={e => {
+              const next = e.target.value as SavedViewId;
+              setSavedView(next);
+              setFilterMine(next === "my_tasks");
+            }}
+          >
+            {SAVED_VIEWS.map(v => (
+              <option key={v.id} value={v.id}>{v.label}</option>
+            ))}
           </select>
         </div>
       </div>
@@ -922,6 +1074,33 @@ export const Board: React.FC = () => {
             <div className="pmos-empty">No pipeline selected.</div>
           ) : stages.length === 0 ? (
             <div className="pmos-empty">No stages defined.</div>
+          ) : (savedView === "by_employee" || savedView === "by_property") ? (
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(280px, 1fr))", gap: 14, padding: 16 }}>
+              {groupTickets(visibleTickets, savedView).length === 0 ? (
+                <div className="pmos-empty">No open tickets match this view.</div>
+              ) : groupTickets(visibleTickets, savedView).map(g => (
+                <div key={g.group} className="pmos-col" style={{ minWidth: 0 }}>
+                  <div className="pmos-col-head">
+                    <span>{g.group}</span>
+                    <span className="count mono">{g.items.length}</span>
+                  </div>
+                  <div className="pmos-col-body">
+                    {g.items.map(t => (
+                      <div key={t.id} className="pmos-card" onClick={() => setOpenTicket(t)} style={{ cursor: "pointer" }}>
+                        <div className="pmos-card-title">{t.title}</div>
+                        <div className="pmos-card-sub">
+                          {t.property || "—"} · {stages[t.stage_index] ?? `Stage ${t.stage_index + 1}`}
+                        </div>
+                        <div className="pmos-card-foot">
+                          {t.tag && <span className="pmos-chip">{t.tag}</span>}
+                          {t.due_date && <span className="mono" style={{ fontSize: 11 }}>{fmtDate(t.due_date)}</span>}
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : (
             <DragDropContext onDragEnd={handleDragEnd}>
               <div className="pmos-board">
@@ -931,7 +1110,9 @@ export const Board: React.FC = () => {
                     pipeline={activePipeline}
                     stage={stage}
                     stageIndex={i}
-                    tickets={visibleTickets.filter(t => t.stage_index === i && !t.completed_at)}
+                    tickets={visibleTickets.filter(t =>
+                      t.stage_index === i && (savedView === "completed_month" ? true : !t.completed_at)
+                    )}
                     onOpen={setOpenTicket}
                     onAddTicket={() => { 
                       if (!canCreate) { toast.error("No permission to create tickets"); return; }
@@ -979,6 +1160,7 @@ export const Board: React.FC = () => {
         ticket={openTicket}
         pipeline={activePipeline}
         users={users}
+        properties={properties}
         me={me}
         onClose={() => setOpenTicket(null)}
         onDeleted={handleTicketDeleted}
@@ -989,6 +1171,7 @@ export const Board: React.FC = () => {
           pipeline={activePipeline}
           stageIndex={newTicketStage}
           users={users}
+          properties={properties}
           onClose={() => setShowNewTicket(false)}
           onCreated={handleTicketCreated}
         />

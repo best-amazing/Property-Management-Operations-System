@@ -10,6 +10,10 @@ export const updateNoteHandler = async (req: Request, res: Response): Promise<vo
       where: { id },
       data: { text },
     });
+    await prisma.ticket.update({
+      where: { id: note.ticket_id },
+      data: { last_updated_at: new Date() },
+    });
     res.json(note);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
