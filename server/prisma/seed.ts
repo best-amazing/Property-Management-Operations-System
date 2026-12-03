@@ -19,7 +19,6 @@ function tagSelect(id: keyof typeof PIPELINE_TAG_FIELDS) {
 const COMMON_BLUEPRINT_FIELDS = [
   { key: "property_address", label: "Property Address", type: "text", required: false },
   { key: "entity", label: "Entity / LLC", type: "entity_select", required: false, options: ["AB Investment Group LLC", "Portfolio-Wide", "Corporate / Administrative"] },
-  { key: "task_description", label: "Task Description", type: "textarea", required: false },
   { key: "expected_deliverable", label: "Expected Deliverable", type: "text", required: false },
   { key: "estimated_cost", label: "Estimated Cost", type: "currency", required: false },
   { key: "actual_cost", label: "Actual Cost", type: "currency", required: false },

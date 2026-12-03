@@ -186,7 +186,7 @@ export const ticketService = {
     // Fold everything that isn't a dedicated column into the custom `fields`
     // JSON object (e.g. category, motivation, custom pipeline fields).
     const KNOWN_COLUMNS = [
-      "title", "property", "unit", "tag", "priority", "due_date",
+      "title", "task_details", "property", "unit", "tag", "priority", "due_date",
       "assigned_to", "stage_index", "pipeline_id", "team_id",
       "checklist", "history", "created_by", "fields",
       "next_follow_up_at", "manager_approval_required", "manager_review_status",
@@ -217,6 +217,7 @@ export const ticketService = {
       data: {
         pipeline_id: data.pipeline_id,
         title: data.title,
+        task_details: data.task_details ?? null,
         property: data.property ?? null,
         unit: data.unit ?? null,
         tag: data.tag ?? null,

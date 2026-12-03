@@ -72,6 +72,7 @@ model Pipeline {
 model Ticket {
   id               String    @id @default(cuid())
   title            String
+  task_details     String? // what needs to be done (separate from Notes, which are the report)
   property         String?
   unit             String?
   tag              String?

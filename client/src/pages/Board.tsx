@@ -127,6 +127,7 @@ function TicketDrawer({ ticket, pipeline, users, properties = [], me, onClose, o
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
   const [editingNoteText, setEditingNoteText] = useState("");
   const [title, setTitle] = useState("");
+  const [taskDetails, setTaskDetails] = useState("");
   const [property, setProperty] = useState("");
   const [unit, setUnit] = useState("");
   const [assignedTo, setAssignedTo] = useState("");
@@ -145,6 +146,7 @@ function TicketDrawer({ ticket, pipeline, users, properties = [], me, onClose, o
   useEffect(() => {
     if (ticket) {
       setTitle(ticket.title);
+      setTaskDetails(ticket.task_details ?? (ticket.fields as any)?.task_description ?? "");
       setProperty(ticket.property ?? "");
       setUnit(ticket.unit ?? "");
       setAssignedTo(ticket.assigned_to ?? "");
@@ -157,7 +159,7 @@ function TicketDrawer({ ticket, pipeline, users, properties = [], me, onClose, o
       pmosApi.getNotes(ticket.id).then(setNotes).catch(() => {});
       pmosApi.getTicketAttachments(ticket.id).then(setAttachments).catch(() => {});
     } else {
-      setNotes([]); setAttachments([]); setPreviewAttachment(null); setTitle(""); setProperty(""); setUnit(""); setAssignedTo(""); setTag(""); setChecklist([]); setCompletedAt(null); setFields({});
+      setNotes([]); setAttachments([]); setPreviewAttachment(null); setTitle(""); setTaskDetails(""); setProperty(""); setUnit(""); setAssignedTo(""); setTag(""); setChecklist([]); setCompletedAt(null); setFields({});
     }
   }, [ticket]);
 
@@ -243,7 +245,7 @@ function TicketDrawer({ ticket, pipeline, users, properties = [], me, onClose, o
     setSaving(true);
     try {
       const dueDateIso = dueDate ? new Date(dueDate + 'T00:00:00.000Z').toISOString() : null;
-      await pmosApi.updateTicket(ticket.id, { title, property, unit, assigned_to: assignedTo, tag, stage_index: stageIndex, due_date: dueDateIso, fields });
+      await pmosApi.updateTicket(ticket.id, { title, task_details: taskDetails, property, unit, assigned_to: assignedTo, tag, stage_index: stageIndex, due_date: dueDateIso, fields });
       if (checklist.length > 0) {
         await pmosApi.updateChecklist(ticket.id, checklist);
       }
@@ -372,7 +374,7 @@ function TicketDrawer({ ticket, pipeline, users, properties = [], me, onClose, o
             {((pipeline.ticket_fields as PipelineField[] | undefined) ?? []).length > 0 && (
               <div className="pmos-custom-fields">
                 {((pipeline.ticket_fields as PipelineField[] | undefined) ?? [])
-                  .filter(f => !["property", "unit", "tag"].includes(f.key))
+                  .filter(f => !["property", "unit", "tag", "task_description"].includes(f.key))
                   .map(f => (
                     <PipelineFieldInput
                       key={f.key}
@@ -395,6 +397,19 @@ function TicketDrawer({ ticket, pipeline, users, properties = [], me, onClose, o
                     <input type="checkbox" checked={item.done} onChange={() => toggleChecklist(i)} /> {item.label}
                   </label>
                 ))}
+              </div>
+            </div>
+            <hr className="pmos-divider" />
+            <div className="pmos-field">
+              <label>Task Details</label>
+              <textarea
+                placeholder="What needs to be done on this task…"
+                value={taskDetails}
+                onChange={e => setTaskDetails(e.target.value)}
+                style={{ width: "100%", minHeight: 90, fontSize: 13, padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 6, background: "var(--bg)" }}
+              />
+              <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 4 }}>
+                Instructions for the task. Notes below are for the report and progress updates.
               </div>
             </div>
             <hr className="pmos-divider" />
@@ -622,11 +637,12 @@ function NewTicketModal({ pipeline, stageIndex = 0, users, properties = [], onCl
   pipeline: Pipeline | null; stageIndex?: number; users: User[]; properties?: Property[]; onClose: () => void; onCreated: (t: Ticket) => void;
 }) {
   const [title, setTitle] = useState("");
+  const [taskDetails, setTaskDetails] = useState("");
   const [assignedTo, setAssignedTo] = useState("");
   const [dueDate, setDueDate] = useState("");
   const [values, setValues] = useState<Record<string, any>>({});
 
-  const fields = pipeline?.ticket_fields ?? [];
+  const fields = (pipeline?.ticket_fields ?? []).filter(f => f.key !== "task_description");
 
   // Standard tag/priority, property, and unit are plain columns on a ticket,
   // so when an admin defines fields with those keys we store them there instead
@@ -638,6 +654,7 @@ function NewTicketModal({ pipeline, stageIndex = 0, users, properties = [], onCl
     const { tag, property, unit, ...rest } = values;
     const payload: any = {
       title,
+      task_details: taskDetails.trim() || undefined,
       assigned_to: assignedTo,
       pipeline_id: pipeline.id,
       stage_index: stageIndex,
@@ -690,6 +707,18 @@ function NewTicketModal({ pipeline, stageIndex = 0, users, properties = [], onCl
             onChange={e => setTitle(e.target.value)}
             autoFocus
           />
+        </div>
+        <div className="pmos-field">
+          <label>Task Details</label>
+          <textarea
+            placeholder="What needs to be done on this task…"
+            value={taskDetails}
+            onChange={e => setTaskDetails(e.target.value)}
+            style={{ width: "100%", minHeight: 90, fontSize: 13, padding: "7px 9px", border: "1px solid var(--line)", borderRadius: 6, background: "var(--bg)" }}
+          />
+          <div style={{ fontSize: 11, color: "var(--ink-soft)", marginTop: 4 }}>
+            Instructions for the task. Notes added later are for the report and progress updates.
+          </div>
         </div>
 
         {fields.map(f => renderField(f))}

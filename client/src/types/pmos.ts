@@ -75,6 +75,7 @@ export interface Pipeline {
 export interface Ticket {
   id: string;
   title: string;
+  task_details?: string | null;
   property?: string | null;
   unit?: string | null;
   tag?: string | null;
@@ -192,6 +193,7 @@ export interface UpdatePipelineRequest {
 
 export interface CreateTicketRequest {
   title: string;
+  task_details?: string;
   property?: string;
   unit?: string;
   tag?: string;
@@ -207,6 +209,7 @@ export interface CreateTicketRequest {
 
 export interface UpdateTicketRequest {
   title?: string;
+  task_details?: string;
   property?: string;
   unit?: string;
   tag?: string;
