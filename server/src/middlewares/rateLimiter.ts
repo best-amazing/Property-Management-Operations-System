@@ -13,6 +13,14 @@ function pruneExpired(now: number): void {
   }
 }
 
+function formatRetryAfter(totalSeconds: number): string {
+  const minutes = Math.floor(totalSeconds / 60);
+  const seconds = totalSeconds % 60;
+  if (minutes <= 0) return `${seconds} second${seconds === 1 ? "" : "s"}`;
+  if (seconds === 0) return `${minutes} minute${minutes === 1 ? "" : "s"}`;
+  return `${minutes} minute${minutes === 1 ? "" : "s"} ${seconds} second${seconds === 1 ? "" : "s"}`;
+}
+
 function createLimiter(windowMs: number, max: number, keyFor: (req: Request) => string) {
   return (req: Request, res: Response, next: NextFunction): void => {
     const now = Date.now();
@@ -30,7 +38,11 @@ function createLimiter(windowMs: number, max: number, keyFor: (req: Request) => 
 
     bucket.count += 1;
     if (bucket.count > max) {
-      res.status(429).json({ error: "Too many requests, please try again later." });
+      const retryAfterSec = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
+      res.set("Retry-After", String(retryAfterSec));
+      res.status(429).json({
+        error: `Too many requests. Try again in ${formatRetryAfter(retryAfterSec)}.`,
+      });
       return;
     }
 
