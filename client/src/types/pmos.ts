@@ -236,6 +236,7 @@ export interface TicketAttachment {
   size: number;
   storage_key: string;
   extracted_note_id?: string | null;
+  kind?: string;
   uploaded_by: string;
   created_at: string;
 }

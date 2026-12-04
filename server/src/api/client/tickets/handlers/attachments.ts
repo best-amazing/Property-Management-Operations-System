@@ -1,5 +1,6 @@
 import { Request, Response } from "express";
 import multer from "multer";
+import path from "path";
 import prisma from "../../../../utils/prisma";
 import { noteService } from "../../../../services/note.service";
 import { noteExtractorService } from "../../../../services/noteExtractor.service";
@@ -19,36 +20,82 @@ const attachmentSelect = {
   size: true,
   storage_key: true,
   extracted_note_id: true,
+  kind: true,
   uploaded_by: true,
   created_at: true,
 };
 
+async function loadTicketContext(req: Request, res: Response) {
+  const ticketId = req.params.id as string;
+  const ticket = await prisma.ticket.findUnique({
+    where: { id: ticketId },
+    include: { pipeline: { select: { stages: true } } },
+  });
+  if (!ticket) {
+    res.status(404).json({ error: "Ticket not found" });
+    return null;
+  }
+
+  const parsedStage =
+    req.body?.stage_index !== undefined && req.body.stage_index !== ""
+      ? Number(req.body.stage_index)
+      : ticket.stage_index;
+  const stageIndex = Number.isFinite(parsedStage) ? parsedStage : ticket.stage_index;
+  const stages = (ticket.pipeline?.stages as string[] | undefined) ?? [];
+  const stageName = stages[stageIndex] ?? `Stage ${stageIndex + 1}`;
+  const author = (req as any).user?.display_name || "Unknown";
+
+  return { ticketId, stageIndex, stageName, author };
+}
+
+async function storeAttachment(params: {
+  ticketId: string;
+  stageIndex: number;
+  fileName: string;
+  mimeType: string;
+  buffer: Buffer;
+  size: number;
+  author: string;
+  kind: string;
+}) {
+  const stored = await storageService.saveFile({
+    buffer: params.buffer,
+    fileName: params.fileName,
+  });
+
+  const attachment = await prisma.ticketAttachment.create({
+    data: {
+      ticket_id: params.ticketId,
+      stage_index: params.stageIndex,
+      file_name: params.fileName,
+      mime_type: params.mimeType || "application/octet-stream",
+      size: params.size,
+      storage_key: stored.storageKey,
+      data: new Uint8Array(stored.data),
+      uploaded_by: params.author,
+      kind: params.kind,
+    },
+    select: attachmentSelect,
+  });
+
+  await prisma.ticket.update({
+    where: { id: params.ticketId },
+    data: { last_updated_at: new Date() },
+  });
+
+  return attachment;
+}
+
 export const uploadNoteOrAttachmentHandler = async (req: Request, res: Response): Promise<void> => {
   try {
-    const ticketId = req.params.id as string;
     const file = req.file;
     if (!file) {
       res.status(400).json({ error: "No file uploaded" });
       return;
     }
-
-    const ticket = await prisma.ticket.findUnique({
-      where: { id: ticketId },
-      include: { pipeline: { select: { stages: true } } },
-    });
-    if (!ticket) {
-      res.status(404).json({ error: "Ticket not found" });
-      return;
-    }
-
-    const parsedStage =
-      req.body?.stage_index !== undefined && req.body.stage_index !== ""
-        ? Number(req.body.stage_index)
-        : ticket.stage_index;
-    const stageIndex = Number.isFinite(parsedStage) ? parsedStage : ticket.stage_index;
-    const stages = (ticket.pipeline?.stages as string[] | undefined) ?? [];
-    const stageName = stages[stageIndex] ?? `Stage ${stageIndex + 1}`;
-    const author = (req as any).user?.display_name || "Unknown";
+    const context = await loadTicketContext(req, res);
+    if (!context) return;
+    const { ticketId, stageIndex, stageName, author } = context;
 
     const extractedText = await noteExtractorService.extractTextFromFile({
       buffer: file.buffer,
@@ -67,30 +114,52 @@ export const uploadNoteOrAttachmentHandler = async (req: Request, res: Response)
       return;
     }
 
-    const stored = await storageService.saveFile({
-      buffer: file.buffer,
+    const attachment = await storeAttachment({
+      ticketId,
+      stageIndex,
       fileName: file.originalname,
+      mimeType: file.mimetype,
+      buffer: file.buffer,
+      size: file.size,
+      author,
+      kind: "note",
     });
+    res.status(201).json({ extracted: false, attachment });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message || "Upload failed" });
+  }
+};
 
-    const attachment = await prisma.ticketAttachment.create({
-      data: {
-        ticket_id: ticketId,
-        stage_index: stageIndex,
-        file_name: file.originalname,
-        mime_type: file.mimetype || "application/octet-stream",
-        size: file.size,
-        storage_key: stored.storageKey,
-        data: new Uint8Array(stored.data),
-        uploaded_by: author,
-      },
-      select: attachmentSelect,
+export const uploadEvidenceHandler = async (req: Request, res: Response): Promise<void> => {
+  try {
+    const file = req.file;
+    if (!file) {
+      res.status(400).json({ error: "No file uploaded" });
+      return;
+    }
+    const ext = path.extname(file.originalname || "").toLowerCase();
+    const mime = (file.mimetype || "").toLowerCase();
+    const isImage = mime.startsWith("image/") || [".png", ".jpg", ".jpeg", ".webp", ".gif"].includes(ext);
+    const isPdf = mime === "application/pdf" || ext === ".pdf";
+    if (!isImage && !isPdf) {
+      res.status(400).json({ error: "Completion evidence must be an image or a PDF" });
+      return;
+    }
+
+    const context = await loadTicketContext(req, res);
+    if (!context) return;
+    const { ticketId, stageIndex, author } = context;
+
+    const attachment = await storeAttachment({
+      ticketId,
+      stageIndex,
+      fileName: file.originalname,
+      mimeType: file.mimetype,
+      buffer: file.buffer,
+      size: file.size,
+      author,
+      kind: "evidence",
     });
-
-    await prisma.ticket.update({
-      where: { id: ticketId },
-      data: { last_updated_at: new Date() },
-    });
-
     res.status(201).json({ extracted: false, attachment });
   } catch (error: any) {
     res.status(500).json({ error: error.message || "Upload failed" });

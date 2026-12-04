@@ -154,6 +154,21 @@ export const pmosApi = {
     }
     return response.json();
   },
+  uploadTicketEvidence: async (ticketId: string, file: File): Promise<UploadNoteResponse> => {
+    const token = localStorage.getItem(TOKEN_KEY);
+    const form = new FormData();
+    form.append("file", file);
+    const response = await fetch(`${API_BASE_URL}/client/tickets/${ticketId}/evidence/upload`, {
+      method: "POST",
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+      body: form,
+    });
+    if (!response.ok) {
+      const err = await response.json().catch(() => ({ error: response.statusText }));
+      throw new Error(err.error || response.statusText);
+    }
+    return response.json();
+  },
   getTicketAttachments: (ticketId: string) =>
     pmosApi.request<TicketAttachment[]>(`/client/tickets/${ticketId}/attachments`),
   fetchTicketAttachmentBlobUrl: async (attachmentId: string): Promise<string> => {

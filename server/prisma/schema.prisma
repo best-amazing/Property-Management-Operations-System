@@ -112,6 +112,7 @@ model TicketAttachment {
   storage_key       String
   data              Bytes?
   extracted_note_id String?
+  kind              String   @default("note") // "note" | "evidence"
   uploaded_by       String
   created_at        DateTime @default(now())
 

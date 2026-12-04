@@ -8,6 +8,7 @@ import { deleteTicketHandler } from "./handlers/delete-ticket";
 import {
   uploadNoteMiddleware,
   uploadNoteOrAttachmentHandler,
+  uploadEvidenceHandler,
   getTicketAttachmentsHandler,
   getAttachmentFileHandler,
   deleteAttachmentHandler,
@@ -22,6 +23,7 @@ router.post("/", createTicketHandler);
 router.get("/:id", getTicketHandler);
 router.get("/:id/attachments", getTicketAttachmentsHandler);
 router.post("/:id/notes/upload", uploadNoteMiddleware, uploadNoteOrAttachmentHandler);
+router.post("/:id/evidence/upload", uploadNoteMiddleware, uploadEvidenceHandler);
 router.patch("/:id/checklist", updateChecklistHandler);
 router.patch("/:id", updateTicketHandler);
 router.delete("/:id", deleteTicketHandler);

@@ -131,7 +131,7 @@ describe("General Operations ticket validation rules", () => {
     ).rejects.toThrow("Reason for Delay / Hold is required");
   });
 
-  it("blocks completion if manager approval is required but not Approved, and allows when Approved with summary", async () => {
+  it("blocks completion if manager approval is required but not Approved, and allows when Approved", async () => {
     mockTicketFindUnique.mockResolvedValue({
       pipeline_id: "utilities",
       stage_index: 5,
@@ -141,7 +141,7 @@ describe("General Operations ticket validation rules", () => {
       property: "Maplewood",
       unit: null,
       due_date: new Date("2026-12-10T00:00:00.000Z"),
-      fields: { completion_summary: "Account transferred" },
+      fields: {},
       manager_approval_required: true,
       manager_review_status: "Pending Review",
       reopened_count: 0,
@@ -154,7 +154,7 @@ describe("General Operations ticket validation rules", () => {
     mockTicketUpdate.mockResolvedValue({ id: "t1", stage_index: 6 });
     await ticketService.update(
       "t1",
-      { stage_index: 6, fields: { manager_review_status: "Approved", completion_summary: "Account transferred" } },
+      { stage_index: 6, fields: { manager_review_status: "Approved" } },
       { display_name: "Saintsidus Admin" }
     );
     expect(mockTicketUpdate).toHaveBeenCalledWith(

@@ -84,9 +84,6 @@ function validateGeneralOpsRules(params: {
     if (managerApprovalRequired && managerReviewStatus !== "Approved") {
       throw new Error("Manager approval is required before completing this task");
     }
-    if (!String(fields?.completion_summary ?? "").trim()) {
-      throw new Error("Completion Summary is required before completing this task");
-    }
   }
 }
 

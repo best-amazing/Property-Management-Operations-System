@@ -30,7 +30,6 @@ const COMMON_BLUEPRINT_FIELDS = [
   { key: "manager_approval_required", label: "Manager Approval Required", type: "yes_no", required: false },
   { key: "manager_review_status", label: "Manager Review Status", type: "select", required: false, options: ["Not Required", "Pending Review", "Approved", "Revisions Required", "Rejected / Reconsider"] },
   { key: "reason_for_delay", label: "Reason for Delay / Hold", type: "textarea", required: false },
-  { key: "completion_summary", label: "Completion Summary", type: "textarea", required: false },
 ];
 
 async function main() {

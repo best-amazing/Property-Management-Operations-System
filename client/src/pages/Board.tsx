@@ -122,6 +122,7 @@ function TicketDrawer({ ticket, pipeline, users, properties = [], me, onClose, o
   const [notes, setNotes] = useState<Note[]>([]);
   const [attachments, setAttachments] = useState<TicketAttachment[]>([]);
   const [uploadingFile, setUploadingFile] = useState(false);
+  const [uploadingEvidence, setUploadingEvidence] = useState(false);
   const [previewAttachment, setPreviewAttachment] = useState<{ attachment: TicketAttachment; url: string } | null>(null);
   const [noteText, setNoteText] = useState("");
   const [editingNoteId, setEditingNoteId] = useState<string | null>(null);
@@ -188,6 +189,26 @@ function TicketDrawer({ ticket, pipeline, users, properties = [], me, onClose, o
       toast.error(err.message || "Failed to upload file");
     } finally {
       setUploadingFile(false);
+    }
+  };
+
+  const handleUploadEvidence = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!ticket || !file) return;
+    setUploadingEvidence(true);
+    try {
+      const res = await pmosApi.uploadTicketEvidence(ticket.id, file);
+      if (res.extracted) {
+        toast.error("This file could not be saved as evidence");
+      } else {
+        setAttachments(prev => [res.attachment, ...prev]);
+        toast.success(`Saved ${file.name} as evidence`);
+      }
+    } catch (err: any) {
+      toast.error(err.message || "Failed to upload evidence");
+    } finally {
+      setUploadingEvidence(false);
     }
   };
 
@@ -290,6 +311,8 @@ function TicketDrawer({ ticket, pipeline, users, properties = [], me, onClose, o
 
   const stages = pipeline?.stages as string[] | undefined;
   const age = ticket ? ageDays(ticket.stage_entered_at) : 0;
+  const evidenceAttachments = attachments.filter(a => a.kind === "evidence");
+  const otherAttachments = attachments.filter(a => a.kind !== "evidence");
 
   return (
     <>
@@ -374,7 +397,7 @@ function TicketDrawer({ ticket, pipeline, users, properties = [], me, onClose, o
             {((pipeline.ticket_fields as PipelineField[] | undefined) ?? []).length > 0 && (
               <div className="pmos-custom-fields">
                 {((pipeline.ticket_fields as PipelineField[] | undefined) ?? [])
-                  .filter(f => !["property", "unit", "tag", "task_description"].includes(f.key))
+                  .filter(f => !["property", "unit", "tag", "task_description", "completion_summary"].includes(f.key))
                   .map(f => (
                     <PipelineFieldInput
                       key={f.key}
@@ -476,12 +499,84 @@ function TicketDrawer({ ticket, pipeline, users, properties = [], me, onClose, o
             )}
             <hr className="pmos-divider" />
             <div className="pmos-field">
-              <label>Attachments</label>
-              {attachments.length === 0 ? (
-                <div className="pmos-note-empty">No attachments uploaded.</div>
+              <label>Completion Evidence (optional)</label>
+              <div style={{ fontSize: 11, color: "var(--ink-soft)", marginBottom: 8 }}>
+                Upload an image or PDF as proof a task was completed. Available on all tickets.
+              </div>
+              {canComment && (
+                <div style={{ marginBottom: 10 }}>
+                  <label className="pmos-btn sm" style={{ cursor: uploadingEvidence ? "wait" : "pointer", margin: 0 }}>
+                    {uploadingEvidence ? "Uploading…" : "Upload image / PDF"}
+                    <input
+                      type="file"
+                      accept="image/*,.pdf"
+                      style={{ display: "none" }}
+                      disabled={uploadingEvidence}
+                      onChange={handleUploadEvidence}
+                    />
+                  </label>
+                </div>
+              )}
+              {evidenceAttachments.length === 0 ? (
+                <div className="pmos-note-empty">No completion evidence uploaded.</div>
               ) : (
-                <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                  {attachments.map(a => {
+                <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
+                  {evidenceAttachments.map(a => {
+                    const stageLabel =
+                      a.stage_index !== null && a.stage_index !== undefined
+                        ? (stages?.[a.stage_index] ?? `Stage ${a.stage_index + 1}`)
+                        : null;
+                    return (
+                      <div
+                        key={a.id}
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          justifyContent: "space-between",
+                          gap: 10,
+                          padding: 8,
+                          border: "1px solid var(--line)",
+                          borderRadius: 6,
+                          fontSize: 12,
+                        }}
+                      >
+                        <div style={{ display: "flex", alignItems: "center", gap: 10, minWidth: 0, flex: 1 }}>
+                          <div style={{ width: 56, height: 56, borderRadius: 4, border: "1px solid var(--line)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 11, fontWeight: 700, color: "var(--ink-soft)", flexShrink: 0 }}>
+                            {a.mime_type.startsWith("image/") ? "IMG" : "PDF"}
+                          </div>
+                          <div style={{ minWidth: 0, flex: 1 }}>
+                            <div style={{ fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                              {a.file_name}
+                            </div>
+                            <div style={{ color: "var(--ink-soft)", fontSize: 11 }}>
+                              {Math.max(1, Math.round(a.size / 1024))} KB
+                              {stageLabel ? ` · ${stageLabel}` : ""}
+                              {` · ${a.uploaded_by}`}
+                            </div>
+                          </div>
+                        </div>
+                        <div style={{ display: "flex", gap: 4, flexShrink: 0 }}>
+                          <button type="button" className="pmos-btn sm" onClick={() => openAttachmentPreview(a)}>Preview</button>
+                          {(canComment || canEdit || me?.role === "admin") && (
+                            <button type="button" className="pmos-btn sm" onClick={() => deleteAttachment(a.id)}>Delete</button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            {otherAttachments.length > 0 && (
+              <>
+                <hr className="pmos-divider" />
+                <div className="pmos-field">
+                  <label>Other Attachments</label>
+                  {otherAttachments.length === 0 ? (
+                    <div className="pmos-note-empty">No attachments uploaded.</div>
+                  ) : (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                      {otherAttachments.map(a => {
                     const stageLabel =
                       a.stage_index !== null && a.stage_index !== undefined
                         ? (stages?.[a.stage_index] ?? `Stage ${a.stage_index + 1}`)
@@ -526,6 +621,8 @@ function TicketDrawer({ ticket, pipeline, users, properties = [], me, onClose, o
                 </div>
               )}
             </div>
+              </>
+            )}
           </div>
         )}
 
@@ -642,7 +739,7 @@ function NewTicketModal({ pipeline, stageIndex = 0, users, properties = [], onCl
   const [dueDate, setDueDate] = useState("");
   const [values, setValues] = useState<Record<string, any>>({});
 
-  const fields = (pipeline?.ticket_fields ?? []).filter(f => f.key !== "task_description");
+  const fields = (pipeline?.ticket_fields ?? []).filter(f => !["task_description", "completion_summary"].includes(f.key));
 
   // Standard tag/priority, property, and unit are plain columns on a ticket,
   // so when an admin defines fields with those keys we store them there instead
