@@ -21,6 +21,7 @@ model User {
   created_at    DateTime   @default(now())
 
   pending_logins        PendingLogin[]
+  password_resets       PasswordReset[]
   announcement_receipts AnnouncementReceipt[]
   assigned_properties   PropertyStaff[]
 }
@@ -140,6 +141,21 @@ model PendingLogin {
   createdAt DateTime @default(now())
 
   user User @relation(fields: [userId], references: [id])
+}
+
+model PasswordReset {
+  id        String   @id @default(uuid())
+  token     String   @unique
+  userId    String
+  codeHash  String // bcrypt hash of the 6-digit reset code
+  expiresAt DateTime
+  attempts  Int      @default(0)
+  used      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model ContactType {

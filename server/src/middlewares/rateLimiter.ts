@@ -53,3 +53,7 @@ function createLimiter(windowMs: number, max: number, keyFor: (req: Request) => 
 export const otpSendLimiter = createLimiter(15 * 60 * 1000, 5, req => `send:${req.body?.username ?? ""}`);
 
 export const otpVerifyLimiter = createLimiter(5 * 60 * 1000, 5, req => `verify:${req.body?.loginSessionToken ?? ""}`);
+
+export const passwordResetSendLimiter = createLimiter(15 * 60 * 1000, 3, req => `reset-send:${req.body?.username ?? ""}`);
+
+export const passwordResetVerifyLimiter = createLimiter(10 * 60 * 1000, 5, req => `reset-verify:${req.body?.resetSessionToken ?? ""}`);

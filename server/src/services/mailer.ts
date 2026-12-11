@@ -145,3 +145,16 @@ export async function sendOtpEmail(toEmail: string, code: string) {
   `;
   await sendEmail(toEmail, subject, htmlBody);
 }
+
+export async function sendPasswordResetEmail(toEmail: string, code: string) {
+  const subject = "Reset your PMOS password";
+  const htmlBody = `
+    <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto;">
+      <h2>Password Reset</h2>
+      <p>Use this code to reset your password:</p>
+      <p style="font-size: 32px; font-weight: bold; letter-spacing: 6px; color: #2563eb;">${code}</p>
+      <p>This code expires in 10 minutes. If you did not ask to reset your password, you can ignore this email; your password will not change.</p>
+    </div>
+  `;
+  await sendEmail(toEmail, subject, htmlBody);
+}

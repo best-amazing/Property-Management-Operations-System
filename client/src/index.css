@@ -89,6 +89,17 @@ button, input, select, textarea { font: inherit; }
 .pmos-login-card > p { font-size: 12.5px; color: var(--ink-soft); margin: 0 0 20px; }
 .pmos-login-card .pmos-field { text-align: left; }
 .pmos-login-error { color: var(--danger); font-size: 12px; font-weight: 600; min-height: 16px; margin: -4px 0 10px; text-align: left; }
+.pmos-login-notice {
+  color: var(--primary); background: var(--primary-soft); font-size: 12px; font-weight: 600;
+  border-radius: 7px; padding: 8px 10px; margin: 0 0 14px; text-align: left;
+}
+.pmos-login-label-row { display: flex; align-items: baseline; justify-content: space-between; }
+.pmos-login-link {
+  background: none; border: none; padding: 0; cursor: pointer;
+  font-family: inherit; font-size: 12px; font-weight: 600; color: var(--primary);
+}
+.pmos-login-link:hover { text-decoration: underline; }
+.pmos-login-link:disabled { opacity: 0.5; cursor: not-allowed; text-decoration: none; }
 .pmos-login-demo {
   margin-top: 16px; font-size: 11px; color: var(--ink-soft);
   background: var(--bg); border-radius: 7px; padding: 8px 10px;

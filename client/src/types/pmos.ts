@@ -129,6 +129,16 @@ export interface LoginRequest {
   password: string;
 }
 
+export interface ForgotPasswordResponse {
+  resetSessionToken: string;
+}
+
+export interface ResetPasswordRequest {
+  resetSessionToken: string;
+  code: string;
+  newPassword: string;
+}
+
 // ─── Request types ────────────────────────────────────────────────────────────
 export interface CreateUserRequest {
   username: string;

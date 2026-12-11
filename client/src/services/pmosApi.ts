@@ -1,5 +1,6 @@
 import {
   LoginResponse, LoginOtpResponse, LoginRequest, VerifyOtpRequest,
+  ForgotPasswordResponse, ResetPasswordRequest,
   Department, CreateDepartmentRequest, UpdateDepartmentRequest,
   Pipeline, CreatePipelineRequest, UpdatePipelineRequest,
   Ticket, CreateTicketRequest, UpdateTicketRequest,
@@ -71,6 +72,10 @@ export const pmosApi = {
     pmosApi.request<LoginOtpResponse>("/client/auth/login", { method: "POST", body: JSON.stringify(credentials) }),
   verifyOtp: (data: VerifyOtpRequest) =>
     pmosApi.request<LoginResponse>("/client/auth/login/verify-otp", { method: "POST", body: JSON.stringify(data) }),
+  forgotPassword: (username: string) =>
+    pmosApi.request<ForgotPasswordResponse>("/client/auth/forgot-password", { method: "POST", body: JSON.stringify({ username }) }),
+  resetPassword: (data: ResetPasswordRequest) =>
+    pmosApi.request<{ success: boolean }>("/client/auth/reset-password", { method: "POST", body: JSON.stringify(data) }),
 
   // ─── Users ────────────────────────────────────────────────────────────────
   getUsers: () => pmosApi.request<User[]>("/client/users"),
